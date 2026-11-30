@@ -20,7 +20,7 @@
 ## Просмотр отчётов
 
 [EDFStats Report Viewer](EDFStats/viewer/) — все отчёты EDFStats в одном списке и сравнение нескольких миссий.
-Необязательно, мод не обновляется: **скачать** [EDFStats-Reports.html](https://github.com/don-pardon42/edf6-mods/releases/download/reportviewer-v1.0/EDFStats-Reports.html), открыть в браузере,
+Необязательно, мод не обновляется: **скачать** [EDFStats-Reports.html](https://github.com/don-pardon42/edf6-mods/releases/download/reportviewer-v1.1/EDFStats-Reports.html), открыть в браузере,
 выбрать папку `Mods\Plugins\EDFStats` или перетащить отчёты `.json` / архивы логов `.zip`.
 
 ## Установка вручную
