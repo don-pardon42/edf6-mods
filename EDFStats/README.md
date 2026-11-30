@@ -20,7 +20,7 @@
 
 - **В игре**: `F6` — живая панель урона справа, `F7` — таблица. На экране наград таблица открывается сама.
 - **После миссии**: `Mods\Plugins\EDFStats\latest.html` и архив `EDFStats\missions\*.html` / `*.json`.
-- **Все отчёты сразу и сравнение** — [`viewer/EDFStats-Reports.html`](viewer/EDFStats-Reports.html): один файл,
+- **Все отчёты сразу и сравнение** — [скачать EDFStats-Reports.html](https://github.com/don-pardon42/edf6-mods/releases/download/reportviewer-v1.0/EDFStats-Reports.html) ([исходник](viewer/EDFStats-Reports.html)): один файл,
   открывается в браузере, ничего не ставится и мод не обновляется. Кнопка «Выбрать папку с отчётами» (папка
   `Mods\Plugins\EDFStats`, `Mods\Plugins` или `EDF6Launcher_logs`; браузер её запомнит) или перетащить файлы `.json`
   и архивы логов `.zip` от друзей. Список всех миссий (поиск по игроку, сортировка), карточка миссии со ссылкой на

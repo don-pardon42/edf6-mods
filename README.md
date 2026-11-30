@@ -17,6 +17,12 @@
 
 **Скачать:** [EDF6Launcher.exe](https://github.com/don-pardon42/edf6-mods/releases/download/launcher-v0.4.1/EDF6Launcher.exe) (или [архив с инструкцией](https://github.com/don-pardon42/edf6-mods/releases/download/launcher-v0.4.1/EDF6Launcher-0.4.1.zip)). Собирать ничего не нужно: положите exe в папку игры рядом с `EDF6.exe` и запустите. Нужен установленный EDFModLoader.
 
+## Просмотр отчётов
+
+[EDFStats Report Viewer](EDFStats/viewer/) — все отчёты EDFStats в одном списке и сравнение нескольких миссий.
+Необязательно, мод не обновляется: **скачать** [EDFStats-Reports.html](https://github.com/don-pardon42/edf6-mods/releases/download/reportviewer-v1.0/EDFStats-Reports.html), открыть в браузере,
+выбрать папку `Mods\Plugins\EDFStats` или перетащить отчёты `.json` / архивы логов `.zip`.
+
 ## Установка вручную
 
 1. Установите EDFModLoader (`winmm.dll` и `EDFModLoader.dll` в папку игры).
