@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EDFStats — отчёты</title>
+<!--
+  EDFStats report viewer. One file, no internet, nothing to install: open it in a browser (Edge / Chrome / Firefox),
+  pick the EDFStats folder (or Mods\Plugins, or EDF6Launcher_logs) or drop .json reports / log archives (.zip) on it.
+  Reads every mission JSON that EDFStats 0.4 ... 0.17+ wrote; the mod itself is not changed.
+  Lists all missions, shows one in detail, compares several (per player and per weapon).
+  Nothing leaves the PC: files are read in the browser only.
+-->
+<style>
+:root{color-scheme:dark;--bg:#0d1210;--panel:#151d19;--panel2:#1b2520;--line:#24312b;--text:#e7efe9;--dim:#8fa398;--muted:#6f8378;
+  --acc:#e2b93b;--acc2:#5fd18b;--bad:#e06a55;
+  --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#0ca30c;--s7:#9085e9;--s8:#e66767}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(13,18,16,.96);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header h1{font-size:18px;margin:0 12px 0 0;letter-spacing:.05em;text-transform:uppercase}header h1 b{color:var(--acc)}
+button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+button.primary{background:var(--acc);color:#1b1404;border-color:var(--acc);font-weight:600}
+.tabs{display:flex;gap:4px;margin-left:auto}.tabs button.on{border-color:var(--acc);color:var(--acc)}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.hint{color:var(--dim)}.small{font-size:12px}.warn{color:var(--bad)}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--dim);margin-bottom:16px}
+#drop.over{border-color:var(--acc);color:var(--text)}
+.bar-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
+input[type=search],select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:6px 10px;font:inherit}
+.wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em;position:sticky;top:0;background:var(--panel)}
+th.sort{cursor:pointer}th.sort:hover{color:var(--text)}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+tr:last-child td{border-bottom:0}
+tbody tr.row:hover{background:var(--panel2);cursor:pointer}
+tbody tr.sel{background:rgba(226,185,59,.08)}
+.chip{display:inline-block;padding:1px 7px;margin:1px 3px 1px 0;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+.chip .c{color:var(--dim)}.chip.me{border-color:#2f5b40}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:22px 0 10px}
+h3{margin:0 0 8px;font-size:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.card table th{position:static}
+.sub{color:var(--dim);margin:-4px 0 12px}
+.tot td{font-weight:600;border-top:1px solid var(--line)}
+.best{color:var(--acc)}
+#chartBox{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto}
+#tip{position:fixed;pointer-events:none;background:#0b0f0d;border:1px solid var(--line);border-radius:4px;padding:6px 9px;font-size:12px;display:none;z-index:20;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 8px}
+.empty{color:var(--dim);padding:20px;text-align:center}
+.hidden{display:none!important}
+a{color:var(--acc2)}
+@media (max-width:700px){header{padding:8px}main{padding:10px}.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>EDFStats <b data-t="отчёты|reports"></b></h1>
+  <button class="primary" id="pickDir" data-t="Выбрать папку с отчётами|Pick the reports folder"></button>
+  <button id="reopen" class="hidden"></button>
+  <label class="btn"><span data-t="Открыть файлы|Open files"></span><input id="pickFiles" type="file" multiple accept=".json,.zip" hidden></label>
+  <label class="btn" id="dirInputLbl"><span data-t="Папка (старый способ)|Folder (classic)"></span><input id="pickDirInput" type="file" webkitdirectory multiple hidden></label>
+  <div class="tabs">
+    <button id="tabList" class="on" data-t="Список|List"></button>
+    <button id="tabOne" disabled data-t="Миссия|Mission"></button>
+    <button id="tabCmp" disabled></button>
+  </div>
+</header>
+<main>
+  <div id="drop"><span data-t="Перетащите сюда отчёты (.json) или архивы логов (.zip) — или нажмите «Выбрать папку с отчётами» и укажите папку Mods\Plugins\EDFStats.|Drop reports (.json) or log archives (.zip) here - or press “Pick the reports folder” and choose Mods\Plugins\EDFStats."></span>
+    <div class="small hint" style="margin-top:6px" data-t="Файлы читаются только в этом браузере, никуда не отправляются.|Files are read in this browser only and are not sent anywhere."></div></div>
+
+  <section id="vList">
+    <div class="bar-row">
+      <input type="search" id="q" data-tp="Поиск игрока…|Find a player…">
+      <label class="hint"><input type="checkbox" id="onlyFull"> <span data-t="скрыть миссии короче 1 минуты|hide missions shorter than 1 minute"></span></label>
+      <span class="hint" id="count"></span>
+      <span style="margin-left:auto"></span>
+      <button id="selNone" data-t="Снять выбор|Clear selection"></button>
+      <button class="primary" id="cmpBtn" disabled></button>
+    </div>
+    <div class="wrap"><table id="list"><thead><tr>
+      <th class="l" style="width:28px"><input type="checkbox" id="selAll" title=""></th>
+      <th class="sort l" data-k="date" data-t="Дата|Date"></th>
+      <th class="sort" data-k="secs" data-t="Длительность|Duration"></th>
+      <th class="l" data-t="Игроки|Players"></th>
+      <th class="sort" data-k="dmg" data-t="Урон всего|Total damage"></th>
+      <th class="sort" data-k="kills" data-t="Убийства|Kills"></th>
+      <th class="l" data-t="MVP|MVP"></th>
+      <th class="l" data-t="Источник|Source"></th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="vOne" class="hidden"></section>
+  <section id="vCmp" class="hidden"></section>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+// ---------------------------------------------------------------- language, formatting
+const RU = /^(ru|uk|be|kk)\b/i.test(navigator.language || "ru");
+const L = (ru, en) => RU ? ru : en;
+document.documentElement.lang = RU ? "ru" : "en";
+document.title = L("EDFStats — отчёты", "EDFStats - reports");
+for (const el of document.querySelectorAll("[data-t]")) { const [r, e] = el.dataset.t.split("|"); el.textContent = L(r, e); }
+for (const el of document.querySelectorAll("[data-tp]")) { const [r, e] = el.dataset.tp.split("|"); el.placeholder = L(r, e); }
+const fmt = v => (v == null || isNaN(v)) ? "–" : Math.round(v).toLocaleString(RU ? "ru-RU" : "en-US");
+const fmtTime = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const fmtDate = d => d ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}` : "?";
+const fmtShort = d => d ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}` : "?";
+const CLASS_RU = { "Ranger": "Рейнджер", "Wing Diver": "Wing Diver", "Fencer": "Фенсер", "Air Raider": "Air Raider" };
+const clsName = c => RU ? (CLASS_RU[c] || c) : c;
+
+// ---------------------------------------------------------------- state
+const missions = [];            // normalized missions
+const keys = new Set();          // dedup
+const htmlFiles = new Map();     // report stem -> File / FileSystemFileHandle (to open the original HTML)
+const selected = new Set();
+let current = null, sortKey = "date", sortDir = -1, cmpMetric = "damage";
+
+// ---------------------------------------------------------------- normalization (every EDFStats JSON version)
+function num(v) { v = Number(v); return isFinite(v) ? v : 0; }
+function normPlayer(p) {
+  const cls = p.class || "?";
+  const taken = p.takenTotal != null ? num(p.takenTotal)
+    : num(p.taken) + num(p.takenVehicle) + num(p.takenFromAllies) + num(p.damageToSelf);
+  return {
+    name: p.name || "", cls, label: p.name || clsName(cls), thisPC: !!(p.thisPC ?? p.local), partial: !!p.partial,
+    damage: num(p.damage), damageVeh: num(p.damageVehicle), hits: num(p.hits), kills: num(p.kills), parts: num(p.partsDestroyed),
+    best: num(p.bestHit), p1: num(p.peakDps1s), p5: num(p.peakDps5s), taken, takenEnemies: num(p.taken) + num(p.takenVehicle),
+    takenAllies: num(p.takenFromAllies), deaths: num(p.deaths), toPlayers: num(p.damageToPlayers ?? p.friendlyFire),
+    toNpc: num(p.damageToAlliedNpc), self: num(p.damageToSelf), dist: num(p.distance), distVeh: num(p.distanceVehicle),
+    seconds: num(p.seconds),
+    shield: p.shieldBlocks ? { spent: num(p.shieldSpent), blocks: num(p.shieldBlocks), name: p.shieldName || "" } : null,
+    weapons: (p.byWeapon || []).map(w => ({ name: w.weapon || "?", dmg: num(w.damage), hits: num(w.hits), kills: num(w.kills), best: num(w.bestHit),
+      p1: num(w.peakDps1s), p5: num(w.peakDps5s), active: num(w.activeSeconds), veh: !!w.vehicle })),
+    enemies: listOf(p.byEnemy).map(e => ({ name: enemyName(e.enemy || e.class || e._key || "?"), dmg: num(e.damage), kills: num(e.kills) })),
+  };
+}
+// 0.4 wrote {"EDF6_Berserker_TypeA": {"damage": .., "kills": ..}}, later versions a list of {"enemy": .., ...}
+function listOf(x) {
+  if (Array.isArray(x)) return x;
+  if (x && typeof x === "object") return Object.entries(x).map(([k, v]) => Object.assign({ _key: k }, v));
+  return [];
+}
+const enemyName = n => String(n).replace(/^EDF6_/, "");
+function stampDate(fileName, j) {
+  const m = /(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/.exec(fileName || "");
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  if (j && j.start) { const d = new Date(String(j.start).replace(" ", "T")); if (!isNaN(d)) return d; }
+  return null;
+}
+function parseJsonText(text) {
+  try { return JSON.parse(text); }
+  catch (e) { return JSON.parse(text.replace(/-?nan(\(ind\))?|-?inf(inity)?/gi, "0")); }   // %.1f of a NaN / inf in old builds
+}
+function addMission(fileName, text, source) {
+  let j; try { j = parseJsonText(text); } catch (e) { return false; }
+  if (!j || !Array.isArray(j.players)) return false;
+  const players = j.players.map(normPlayer);
+  const date = stampDate(fileName, j);
+  const key = [fileName.replace(/^.*[\\/]/, ""), num(j.seconds).toFixed(1), players.map(p => p.damage.toFixed(0)).join(",")].join("|");
+  if (keys.has(key)) return false;
+  keys.add(key);
+  const stem = fileName.replace(/^.*[\\/]/, "").replace(/\.json$/i, "");
+  const m = { id: missions.length, file: fileName.replace(/^.*[\\/]/, ""), stem, source, date, version: j.version || "?", reason: j.reason || "",
+    secs: num(j.seconds), players };
+  m.dmg = players.reduce((a, p) => a + p.damage, 0);
+  m.kills = players.reduce((a, p) => a + p.kills, 0);
+  const full = players.filter(p => !p.partial); m.mvp = (full.length ? full : players).slice().sort((a, b) => b.damage - a.damage)[0];
+  missions.push(m);
+  return true;
+}
+
+// ---------------------------------------------------------------- zip (log archives from the launcher: stored; other tools: deflate)
+async function readZip(buf, zipName) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); --i) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return 0;
+  const count = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const entries = [];
+  for (let k = 0; k < count && dv.getUint32(p, true) === 0x02014b50; ++k) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true),
+      xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    entries.push({ name, method, csize, off }); p += 46 + nlen + xlen + clen;
+  }
+  const get = async e => {
+    const lh = e.off, start = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true);
+    const data = u8.subarray(start, start + e.csize);
+    if (e.method === 0) return new TextDecoder().decode(data);
+    if (e.method === 8 && typeof DecompressionStream !== "undefined") {
+      const s = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return await new Response(s).text();
+    }
+    return null;
+  };
+  let who = zipName.replace(/\.zip$/i, "");
+  const info = entries.find(e => /(^|\/)info\.txt$/i.test(e.name));
+  if (info) { const t = await get(info); const m = t && /^player:\s*(.+)$/m.exec(t); if (m) who = m[1].trim(); }
+  let n = 0;
+  for (const e of entries) {
+    if (!/\.json$/i.test(e.name) || /lock\.json$/i.test(e.name)) continue;
+    const t = await get(e); if (t && addMission(e.name, t, L("архив: ", "archive: ") + who)) ++n;
+  }
+  for (const e of entries) if (/\.html$/i.test(e.name) && !/latest\.html$/i.test(e.name)) {
+    const stem = e.name.replace(/^.*\//, "").replace(/\.html$/i, "");
+    if (!htmlFiles.has(stem)) htmlFiles.set(stem, { zipText: () => get(e) });
+  }
+  return n;
+}
+
+// ---------------------------------------------------------------- loading files / folders
+// one unreadable file must not stop the rest of a folder
+async function loadFile(file, path, source) {
+  try { return await loadFileInner(file, path, source); }
+  catch (e) { console.warn("skipped", path || file.name, e); skipped.push(path || file.name); return 0; }
+}
+const skipped = [];
+async function loadFileInner(file, path, source) {
+  const name = path || file.name;
+  if (/\.json$/i.test(name)) { if (!/lock\.json$/i.test(name)) return addMission(name, await file.text(), source) ? 1 : 0; return 0; }
+  if (/\.zip$/i.test(name)) return await readZip(await file.arrayBuffer(), file.name);
+  if (/\.html$/i.test(name) && !/latest\.html$/i.test(name)) htmlFiles.set(name.replace(/^.*[\\/]/, "").replace(/\.html$/i, ""), file);
+  return 0;
+}
+async function walkDir(dir, depth, prefix) {
+  let n = 0;
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === "directory") { if (depth < 4 && !/^(disabled|obj|out)$/i.test(name)) n += await walkDir(h, depth + 1, prefix + name + "/"); continue; }
+    if (!/\.(json|zip|html)$/i.test(name)) continue;
+    const src = /received/i.test(prefix) ? null : L("этот ПК", "this PC");
+    n += await loadFile(await h.getFile(), prefix + name, src || L("архив", "archive"));
+  }
+  return n;
+}
+let busy = false;
+async function withBusy(fn) {
+  if (busy) return; busy = true; document.body.style.cursor = "progress";
+  const before = missions.length;
+  try { await fn(); } catch (e) { console.error(e); alert(L("Не удалось прочитать: ", "Cannot read: ") + e.message); }
+  busy = false; document.body.style.cursor = "";
+  const added = missions.length - before;
+  document.getElementById("count").textContent = "";
+  renderList();
+  let msg = added ? L(`Добавлено миссий: ${added}`, `Missions added: ${added}`) : L("Новых отчётов не найдено", "No new reports found");
+  if (skipped.length) { msg += L(` · не прочитано файлов: ${skipped.length}`, ` · unreadable files: ${skipped.length}`); skipped.length = 0; }
+  flash(msg);
+}
+function flash(t) { const c = document.getElementById("count"); c.textContent = t; setTimeout(() => { if (c.textContent === t) updateCount(); }, 2500); }
+
+// remember the picked folder (File System Access API) so the next visit is one click
+const DB = () => new Promise((res, rej) => { const r = indexedDB.open("edfstats-viewer", 1); r.onupgradeneeded = () => r.result.createObjectStore("h"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function saveHandle(h) { try { const db = await DB(); db.transaction("h", "readwrite").objectStore("h").put(h, "dir"); } catch (e) {} }
+async function loadHandle() { try { const db = await DB(); return await new Promise(res => { const r = db.transaction("h").objectStore("h").get("dir"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }); } catch (e) { return null; } }
+
+const pickDir = document.getElementById("pickDir");
+if (!window.showDirectoryPicker) pickDir.classList.add("hidden");
+else document.getElementById("dirInputLbl").classList.add("hidden");
+pickDir.onclick = async () => {
+  let h; try { h = await window.showDirectoryPicker({ id: "edfstats", mode: "read" }); } catch (e) { return; }
+  saveHandle(h);
+  await withBusy(() => walkDir(h, 0, ""));
+};
+(async () => {
+  const h = await loadHandle(); if (!h) return;
+  const b = document.getElementById("reopen"); b.textContent = L("Открыть снова: ", "Open again: ") + h.name; b.classList.remove("hidden");
+  b.onclick = async () => {
+    try { if ((await h.queryPermission({ mode: "read" })) !== "granted" && (await h.requestPermission({ mode: "read" })) !== "granted") return; }
+    catch (e) { return; }
+    b.classList.add("hidden"); await withBusy(() => walkDir(h, 0, ""));
+  };
+})();
+document.getElementById("pickFiles").onchange = e => withBusy(async () => { for (const f of e.target.files) await loadFile(f, f.name, /\.zip$/i.test(f.name) ? null : L("файл", "file")); e.target.value = ""; });
+document.getElementById("pickDirInput").onchange = e => withBusy(async () => {
+  for (const f of e.target.files) { const path = f.webkitRelativePath || f.name; await loadFile(f, path, /received/i.test(path) ? L("архив", "archive") : L("этот ПК", "this PC")); }
+  e.target.value = "";
+});
+const drop = document.getElementById("drop");
+addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) drop.classList.remove("over"); });
+addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("over");
+  const items = [...(e.dataTransfer.items || [])];
+  withBusy(async () => {
+    const handles = items.map(it => it.getAsFileSystemHandle ? it.getAsFileSystemHandle() : null);
+    let usedHandles = false;
+    if (handles.every(Boolean)) {
+      usedHandles = true;
+      for (const hp of handles) { const h = await hp; if (!h) continue; if (h.kind === "directory") await walkDir(h, 0, h.name + "/"); else await loadFile(await h.getFile(), h.name, /\.zip$/i.test(h.name) ? null : L("файл", "file")); }
+    }
+    if (!usedHandles) for (const f of e.dataTransfer.files) await loadFile(f, f.name, /\.zip$/i.test(f.name) ? null : L("файл", "file"));
+  });
+});
+
+// ---------------------------------------------------------------- list
+const tbody = document.querySelector("#list tbody");
+function visible() {
+  const q = document.getElementById("q").value.trim().toLowerCase(), onlyFull = document.getElementById("onlyFull").checked;
+  let v = missions.filter(m => (!onlyFull || m.secs >= 60) && (!q || m.players.some(p => (p.label + " " + p.cls).toLowerCase().includes(q))));
+  const val = m => sortKey === "date" ? (m.date ? m.date.getTime() : 0) : m[sortKey];
+  return v.sort((a, b) => (val(a) - val(b)) * sortDir);
+}
+function updateCount() {
+  const v = visible().length;
+  document.getElementById("count").textContent = missions.length ? L(`миссий: ${v}${v !== missions.length ? " из " + missions.length : ""}`, `missions: ${v}${v !== missions.length ? " of " + missions.length : ""}`) : "";
+  const n = selected.size, cb = document.getElementById("cmpBtn"), tc = document.getElementById("tabCmp");
+  cb.textContent = L(`Сравнить выбранные (${n})`, `Compare selected (${n})`); cb.disabled = n < 2;
+  tc.textContent = L(`Сравнение (${n})`, `Compare (${n})`); tc.disabled = n < 2;
+}
+function renderList() {
+  const v = visible();
+  drop.classList.toggle("hidden", missions.length > 0);
+  if (!missions.length) { tbody.innerHTML = `<tr><td colspan="8" class="empty">${L("Отчётов пока нет", "No reports yet")}</td></tr>`; updateCount(); return; }
+  tbody.innerHTML = v.map(m => {
+    const chips = m.players.map(p => `<span class="chip${p.thisPC ? " me" : ""}">${esc(p.label)} <span class="c">${esc(clsName(p.cls))}${p.partial ? L(" · неполн.", " · partial") : ""}</span></span>`).join("");
+    return `<tr class="row${selected.has(m.id) ? " sel" : ""}" data-id="${m.id}">
+      <td class="l"><input type="checkbox" data-sel="${m.id}"${selected.has(m.id) ? " checked" : ""}></td>
+      <td class="l">${fmtDate(m.date)}</td><td>${fmtTime(m.secs)}</td><td class="l" style="white-space:normal">${chips}</td>
+      <td>${fmt(m.dmg)}</td><td>${fmt(m.kills)}</td><td class="l">${m.mvp ? esc(m.mvp.label) : "–"}</td>
+      <td class="l hint small">${esc(m.source)}${m.reason && m.reason !== "mission end" ? " · " + esc(reasonName(m.reason)) : ""}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="empty">${L("Ничего не найдено", "Nothing found")}</td></tr>`;
+  updateCount();
+}
+const reasonName = r => ({ "mission end": L("экран итогов", "result screen"), "F9": L("сохранено по F9", "saved with F9"), "new mission": L("без экрана итогов", "no result screen"), "test": "test" }[r] || r);
+tbody.addEventListener("click", e => {
+  const cb = e.target.closest("[data-sel]");
+  if (cb) { const id = +cb.dataset.sel; cb.checked ? selected.add(id) : selected.delete(id); cb.closest("tr").classList.toggle("sel", cb.checked); updateCount(); return; }
+  const tr = e.target.closest("tr.row"); if (tr) openMission(missions[+tr.dataset.id]);
+});
+document.querySelectorAll("th.sort").forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderList(); });
+document.getElementById("q").oninput = renderList;
+document.getElementById("onlyFull").onchange = renderList;
+document.getElementById("selAll").onchange = e => { for (const m of visible()) e.target.checked ? selected.add(m.id) : selected.delete(m.id); renderList(); };
+document.getElementById("selNone").onclick = () => { selected.clear(); document.getElementById("selAll").checked = false; renderList(); };
+document.getElementById("cmpBtn").onclick = () => show("cmp");
+
+// ---------------------------------------------------------------- views
+function show(v) {
+  document.getElementById("vList").classList.toggle("hidden", v !== "list");
+  document.getElementById("vOne").classList.toggle("hidden", v !== "one");
+  document.getElementById("vCmp").classList.toggle("hidden", v !== "cmp");
+  document.getElementById("tabList").classList.toggle("on", v === "list");
+  document.getElementById("tabOne").classList.toggle("on", v === "one");
+  document.getElementById("tabCmp").classList.toggle("on", v === "cmp");
+  if (v === "cmp") renderCompare();
+  scrollTo(0, 0);
+}
+document.getElementById("tabList").onclick = () => show("list");
+document.getElementById("tabOne").onclick = () => current && show("one");
+document.getElementById("tabCmp").onclick = () => show("cmp");
+
+// ---------------------------------------------------------------- one mission
+function scoreboard(players) {
+  const rows = players.slice().sort((a, b) => b.damage - a.damage).map(p => `<tr>
+    <td class="l">${esc(p.label)} <span class="hint small">${esc(clsName(p.cls))}${p.thisPC ? L(" · этот ПК", " · this PC") : ""}${p.partial ? L(" · неполные данные", " · partial data") : ""}</span></td>
+    <td>${fmt(p.damage)}</td><td>${fmt(p.p1)} / ${fmt(p.p5)}</td><td>${fmt(p.kills)}</td><td>${fmt(p.parts)}</td><td>${fmt(p.best)}</td>
+    <td>${fmt(p.taken)}</td><td>${fmt(p.deaths)}</td><td>${fmt(p.toPlayers)}</td><td>${fmt(p.toNpc)}</td><td>${fmt(p.dist)} ${L("м", "m")}</td><td>${fmt(p.distVeh)} ${L("м", "m")}</td></tr>`).join("");
+  return `<div class="wrap"><table><thead><tr><th class="l">${L("Игрок", "Player")}</th><th>${L("Урон", "Damage")}</th><th>${L("Пик DPS 1с / 5с", "Peak DPS 1s / 5s")}</th>
+    <th>${L("Убийства", "Kills")}</th><th>${L("Части", "Parts")}</th><th>${L("Лучший удар", "Best hit")}</th><th>${L("Получено", "Taken")}</th><th>${L("Смерти", "Deaths")}</th>
+    <th>${L("По игрокам", "To players")}</th><th>${L("По NPC", "To NPCs")}</th><th>${L("Пешком", "On foot")}</th><th>${L("На технике", "In vehicles")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function weaponTable(ws) {
+  const tot = ws.reduce((a, w) => a + w.dmg, 0) || 1;
+  return `<table><thead><tr><th class="l">${L("Оружие", "Weapon")}</th><th>${L("Урон", "Damage")}</th><th>${L("Доля", "Share")}</th><th>${L("Попадания", "Hits")}</th>
+    <th>${L("Убийства", "Kills")}</th><th>${L("Лучший", "Best")}</th><th>${L("Пик DPS 1с", "Peak DPS 1s")}</th><th>${L("DPS в бою", "DPS in use")}</th><th>${L("Время", "Time")}</th></tr></thead><tbody>` +
+    ws.slice().sort((a, b) => b.dmg - a.dmg).map(w => `<tr><td class="l" style="white-space:normal">${esc(w.name)}${w.veh ? ` <span class="hint small">${L("техника", "vehicle")}</span>` : ""}</td>
+      <td>${fmt(w.dmg)}</td><td>${Math.round(100 * w.dmg / tot)}%</td><td>${fmt(w.hits)}</td><td>${fmt(w.kills)}</td><td>${fmt(w.best)}</td><td>${fmt(w.p1)}</td>
+      <td>${fmt(w.active > 0 ? w.dmg / w.active : 0)}</td><td>${fmtTime(w.active)}</td></tr>`).join("") + `</tbody></table>`;
+}
+function openMission(m) {
+  current = m; document.getElementById("tabOne").disabled = false;
+  const v = document.getElementById("vOne");
+  const hasHtml = htmlFiles.has(m.stem);
+  let h = `<h2 style="margin-top:0">${L("Миссия", "Mission")} ${fmtDate(m.date)}</h2>
+    <div class="sub">${L("длительность", "duration")} ${fmtTime(m.secs)} · ${L("игроков", "players")}: ${m.players.length} · EDFStats ${esc(m.version)} · ${esc(m.source)}${m.reason ? " · " + esc(reasonName(m.reason)) : ""}
+    ${hasHtml ? ` · <a href="#" id="openOrig">${L("открыть исходный отчёт", "open the original report")}</a>` : ""}</div>` + scoreboard(m.players);
+  const withW = m.players.filter(p => p.weapons.length);
+  if (withW.length) h += `<h2>${L("По оружию", "By weapon")}</h2><div class="cards">` + withW.map(p => `<div class="card"><h3>${esc(p.label)} <span class="hint small">${esc(clsName(p.cls))}</span></h3><div class="wrap">${weaponTable(p.weapons)}</div></div>`).join("") + `</div>`;
+  else h += `<p class="hint">${L("В этом отчёте нет разбивки по оружию (она появилась в EDFStats 0.10).", "This report has no per-weapon breakdown (added in EDFStats 0.10).")}</p>`;
+  h += `<h2>${L("По врагам", "By enemy")}</h2><div class="cards">` + m.players.map(p => `<div class="card"><h3>${esc(p.label)} <span class="hint small">${esc(clsName(p.cls))}</span></h3>
+    <table><thead><tr><th class="l">${L("Враг", "Enemy")}</th><th>${L("Урон", "Damage")}</th><th>${L("Убийства", "Kills")}</th></tr></thead><tbody>
+    ${p.enemies.map(e => `<tr><td class="l" style="white-space:normal">${esc(e.name)}</td><td>${fmt(e.dmg)}</td><td>${fmt(e.kills)}</td></tr>`).join("") || `<tr><td colspan="3" class="hint">${L("нет данных", "no data")}</td></tr>`}
+    ${p.shield ? `<tr><td class="l hint">${L("щит", "shield")} «${esc(p.shield.name)}»: ${L("прочности потрачено / блоков", "durability spent / blocks")}</td><td>${fmt(p.shield.spent)}</td><td>${fmt(p.shield.blocks)}</td></tr>` : ""}
+    </tbody></table></div>`).join("") + `</div>`;
+  v.innerHTML = h;
+  const o = document.getElementById("openOrig");
+  if (o) o.onclick = async e => {
+    e.preventDefault();
+    const src = htmlFiles.get(m.stem); let blob;
+    if (src.zipText) blob = new Blob([await src.zipText()], { type: "text/html" });
+    else blob = src.getFile ? await src.getFile() : src;
+    open(URL.createObjectURL(new Blob([blob], { type: "text/html" })), "_blank");
+  };
+  show("one");
+}
+
+// ---------------------------------------------------------------- compare
+const METRICS = [
+  { k: "damage", ru: "Урон", en: "Damage" }, { k: "kills", ru: "Убийства", en: "Kills" }, { k: "p1", ru: "Пик DPS 1 с", en: "Peak DPS 1 s" },
+  { k: "dps", ru: "Урон в секунду миссии", en: "Damage per mission second" }, { k: "taken", ru: "Получено урона", en: "Damage taken" },
+  { k: "deaths", ru: "Смерти", en: "Deaths" }, { k: "toPlayers", ru: "Урон по игрокам", en: "Damage to players" },
+];
+const metricVal = (p, m, k) => k === "dps" ? (m.secs > 0 ? p.damage / m.secs : 0) : p[k];
+function renderCompare() {
+  const ms = missions.filter(m => selected.has(m.id)).sort((a, b) => (a.date || 0) - (b.date || 0));
+  const v = document.getElementById("vCmp");
+  if (ms.length < 2) { v.innerHTML = `<p class="hint">${L("Отметьте в списке две миссии или больше.", "Tick two or more missions in the list.")}</p>`; return; }
+  // players by name, in order of first appearance; colour follows the player, never the rank
+  const order = [];
+  for (const m of ms) for (const p of m.players) if (!order.includes(p.label)) order.push(p.label);
+  const shown = order.slice(0, 7), other = order.length > 7;
+  const colorOf = lbl => { const i = shown.indexOf(lbl); return i >= 0 ? `var(--s${i + 1})` : "var(--muted)"; };
+  const series = other ? [...shown, L("Остальные", "Others")] : shown;
+  const metric = METRICS.find(x => x.k === cmpMetric) || METRICS[0];
+  const cell = (m, lbl) => {
+    const ps = lbl === L("Остальные", "Others") ? m.players.filter(p => !shown.includes(p.label)) : m.players.filter(p => p.label === lbl);
+    if (!ps.length) return null;
+    return ps.reduce((a, p) => a + metricVal(p, m, metric.k), 0);
+  };
+  let h = `<h2 style="margin-top:0">${L("Сравнение миссий", "Mission comparison")}: ${ms.length}</h2>
+    <div class="bar-row"><label class="hint">${L("Показатель", "Measure")}
+    <select id="metric">${METRICS.map(x => `<option value="${x.k}"${x.k === metric.k ? " selected" : ""}>${L(x.ru, x.en)}</option>`).join("")}</select></label>
+    <span class="hint small">${L("сумма за миссию; цвет — игрок", "per mission; colour = player")}</span></div>`;
+  h += `<div class="legend">${series.map((s, i) => `<span><span class="dot" style="background:${i < shown.length ? `var(--s${i + 1})` : "var(--muted)"}"></span>${esc(s)}</span>`).join("")}</div>`;
+  h += `<div id="chartBox"></div>`;
+  // table: players x missions for the chosen measure, plus total and average
+  const isRate = metric.k === "p1" || metric.k === "dps";
+  h += `<h2>${L(metric.ru, metric.en)} — ${L("таблица", "table")}</h2><div class="wrap"><table><thead><tr><th class="l">${L("Игрок", "Player")}</th>` +
+    ms.map(m => `<th>${fmtShort(m.date)}<div class="small" style="text-transform:none">${fmtTime(m.secs)}</div></th>`).join("") +
+    `<th>${isRate ? L("Лучшее", "Best") : L("Всего", "Total")}</th><th>${L("В среднем", "Average")}</th></tr></thead><tbody>`;
+  for (const s of series) {
+    const vals = ms.map(m => cell(m, s));
+    const got = vals.filter(x => x != null);
+    const best = Math.max(...got);
+    const total = isRate ? best : got.reduce((a, b) => a + b, 0);
+    h += `<tr><td class="l"><span class="dot" style="background:${colorOf(s)}"></span>${esc(s)}</td>` +
+      vals.map(x => `<td${x != null && x === best && got.length > 1 ? ' class="best"' : ""}>${x == null ? "–" : fmt(x)}</td>`).join("") +
+      `<td>${fmt(total)}</td><td>${fmt(got.length ? got.reduce((a, b) => a + b, 0) / got.length : 0)}</td></tr>`;
+  }
+  h += `</tbody></table></div><p class="hint small">${L("«–» — игрока не было в этой миссии. Жёлтым — лучшая миссия игрока.", "“–” - the player was not in that mission. Yellow - the player's best mission.")}</p>`;
+  // per player: missions summary and weapons over all selected missions
+  h += `<h2>${L("Игроки за выбранные миссии", "Players over the selected missions")}</h2><div class="cards">`;
+  for (const lbl of order) {
+    const rows = []; const wsum = new Map(); let t = { dmg: 0, kills: 0, deaths: 0, taken: 0, secs: 0, best: 0, p1: 0, n: 0 };
+    for (const m of ms) for (const p of m.players) if (p.label === lbl) {
+      rows.push({ m, p }); t.dmg += p.damage; t.kills += p.kills; t.deaths += p.deaths; t.taken += p.taken; t.secs += m.secs; t.best = Math.max(t.best, p.best); t.p1 = Math.max(t.p1, p.p1); t.n++;
+      for (const w of p.weapons) { const a = wsum.get(w.name) || { name: w.name, dmg: 0, hits: 0, kills: 0, best: 0, p1: 0, p5: 0, active: 0, veh: false, n: 0 };
+        a.dmg += w.dmg; a.hits += w.hits; a.kills += w.kills; a.best = Math.max(a.best, w.best); a.p1 = Math.max(a.p1, w.p1); a.active += w.active; a.veh = a.veh || w.veh; a.n++; wsum.set(w.name, a); }
+    }
+    h += `<div class="card"><h3><span class="dot" style="background:${colorOf(lbl)}"></span>${esc(lbl)}</h3><div class="wrap"><table><thead><tr><th class="l">${L("Миссия", "Mission")}</th><th>${L("Класс", "Class")}</th><th>${L("Урон", "Damage")}</th><th>${L("Пик 1с", "Peak 1s")}</th><th>${L("Убийства", "Kills")}</th><th>${L("Получено", "Taken")}</th><th>${L("Смерти", "Deaths")}</th></tr></thead><tbody>` +
+      rows.map(({ m, p }) => `<tr><td class="l">${fmtShort(m.date)}</td><td>${esc(clsName(p.cls))}${p.partial ? "*" : ""}</td><td>${fmt(p.damage)}</td><td>${fmt(p.p1)}</td><td>${fmt(p.kills)}</td><td>${fmt(p.taken)}</td><td>${fmt(p.deaths)}</td></tr>`).join("") +
+      `<tr class="tot"><td class="l">${L("Итого", "Total")} (${t.n})</td><td></td><td>${fmt(t.dmg)}</td><td>${fmt(t.p1)}</td><td>${fmt(t.kills)}</td><td>${fmt(t.taken)}</td><td>${fmt(t.deaths)}</td></tr></tbody></table></div>` +
+      (rows.some(r => r.p.partial) ? `<div class="hint small">* ${L("неполные данные: у игрока не было EDFStats", "partial data: the player had no EDFStats")}</div>` : "") +
+      (wsum.size ? `<div style="margin-top:8px" class="wrap">${weaponTable([...wsum.values()])}</div><div class="hint small">${L("Оружие сложено по всем выбранным миссиям; пик и лучший удар — максимум.", "Weapons summed over the selected missions; peak and best hit are the maximum.")}</div>` : "") + `</div>`;
+  }
+  h += `</div>`;
+  v.innerHTML = h;
+  document.getElementById("metric").onchange = e => { cmpMetric = e.target.value; renderCompare(); };
+  drawChart(ms, series, cell, colorOf, L(metric.ru, metric.en));
+}
+
+// grouped vertical bars: x = missions in time order, one bar per player, colour = player
+function drawChart(ms, series, cell, colorOf, title) {
+  const box = document.getElementById("chartBox");
+  const bw = 14, gap = 2, groupPad = 26, left = 64, top = 12, bottom = 44, H = 240;
+  const groupW = series.length * (bw + gap) - gap + groupPad;
+  const W = Math.max(box.clientWidth - 24, left + ms.length * groupW + 10);
+  let max = 0; for (const m of ms) for (const s of series) { const x = cell(m, s); if (x != null) max = Math.max(max, x); }
+  const step = niceStep(max / 4 || 1), top_ = Math.max(step, Math.ceil(max / step) * step);
+  const y = v => top + H - (v / top_) * H;
+  let svg = `<svg width="${W}" height="${top + H + bottom}" role="img" aria-label="${esc(title)}" style="display:block;font:12px 'Segoe UI',sans-serif">`;
+  for (let g = 0; g <= top_ + 1e-9; g += step) svg += `<line x1="${left}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)" stroke-width="1"/><text x="${left - 8}" y="${y(g) + 4}" text-anchor="end" fill="var(--dim)">${fmt(g)}</text>`;
+  ms.forEach((m, i) => {
+    const gx = left + i * groupW + groupPad / 2;
+    series.forEach((s, j) => {
+      const v = cell(m, s); if (v == null || v <= 0) return;
+      const x = gx + j * (bw + gap), y0 = y(0), y1 = y(v), r = Math.min(4, (y0 - y1) / 2);
+      const col = j < series.length && colorOf(s);
+      svg += `<path d="M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z" fill="${col}"
+        data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
+      svg += `<rect x="${x - 1}" y="${top}" width="${bw + 2}" height="${H}" fill="transparent" data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
+    });
+    svg += `<text x="${gx + (groupW - groupPad) / 2}" y="${top + H + 18}" text-anchor="middle" fill="var(--dim)">${fmtShort(m.date)}</text>
+      <text x="${gx + (groupW - groupPad) / 2}" y="${top + H + 34}" text-anchor="middle" fill="var(--muted)">${fmtTime(m.secs)}</text>`;
+  });
+  svg += `<line x1="${left}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--dim)" stroke-width="1"/></svg>`;
+  box.innerHTML = svg;
+}
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+const tip = document.getElementById("tip");
+addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  const [a, b] = t.dataset.tip.split("|");
+  tip.innerHTML = `<div>${a}</div><div style="color:var(--dim)">${b}</div>`;
+  tip.style.display = "block"; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+addEventListener("resize", () => { if (!document.getElementById("vCmp").classList.contains("hidden")) renderCompare(); });
+
+renderList();
+</script>
+</body>
+</html>
