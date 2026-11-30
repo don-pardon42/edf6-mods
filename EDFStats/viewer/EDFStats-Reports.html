@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EDFStats — отчёты</title>
 <!--
-  EDFStats report viewer. One file, no internet, nothing to install: open it in a browser (Edge / Chrome / Firefox),
+  EDFStats report viewer 1.1. One file, no internet, nothing to install: open it in a browser (Edge / Chrome / Firefox),
   pick the EDFStats folder (or Mods\Plugins, or EDF6Launcher_logs) or drop .json reports / log archives (.zip) on it.
   Reads every mission JSON that EDFStats 0.4 ... 0.17+ wrote; the mod itself is not changed.
   Lists all missions, shows one in detail, compares several (per player and per weapon).
@@ -55,6 +55,7 @@ h3{margin:0 0 8px;font-size:16px}
 .empty{color:var(--dim);padding:20px;text-align:center}
 .hidden{display:none!important}
 a{color:var(--acc2)}
+[data-mid]{cursor:pointer}th[data-mid]:hover,text[data-mid]:hover{color:var(--acc);fill:var(--acc)}
 @media (max-width:700px){header{padding:8px}main{padding:10px}.cards{grid-template-columns:1fr}}
 </style>
 </head>
@@ -376,10 +377,8 @@ function weaponTable(ws) {
       <td>${fmt(w.dmg)}</td><td>${Math.round(100 * w.dmg / tot)}%</td><td>${fmt(w.hits)}</td><td>${fmt(w.kills)}</td><td>${fmt(w.best)}</td><td>${fmt(w.p1)}</td>
       <td>${fmt(w.active > 0 ? w.dmg / w.active : 0)}</td><td>${fmtTime(w.active)}</td></tr>`).join("") + `</tbody></table>`;
 }
-function openMission(m) {
-  current = m; document.getElementById("tabOne").disabled = false;
-  const v = document.getElementById("vOne");
-  const hasHtml = htmlFiles.has(m.stem);
+function missionHtml(m, withLink) {
+  const hasHtml = withLink && htmlFiles.has(m.stem);
   let h = `<h2 style="margin-top:0">${L("Миссия", "Mission")} ${fmtDate(m.date)}</h2>
     <div class="sub">${L("длительность", "duration")} ${fmtTime(m.secs)} · ${L("игроков", "players")}: ${m.players.length} · EDFStats ${esc(m.version)} · ${esc(m.source)}${m.reason ? " · " + esc(reasonName(m.reason)) : ""}
     ${hasHtml ? ` · <a href="#" id="openOrig">${L("открыть исходный отчёт", "open the original report")}</a>` : ""}</div>` + scoreboard(m.players);
@@ -391,16 +390,34 @@ function openMission(m) {
     ${p.enemies.map(e => `<tr><td class="l" style="white-space:normal">${esc(e.name)}</td><td>${fmt(e.dmg)}</td><td>${fmt(e.kills)}</td></tr>`).join("") || `<tr><td colspan="3" class="hint">${L("нет данных", "no data")}</td></tr>`}
     ${p.shield ? `<tr><td class="l hint">${L("щит", "shield")} «${esc(p.shield.name)}»: ${L("прочности потрачено / блоков", "durability spent / blocks")}</td><td>${fmt(p.shield.spent)}</td><td>${fmt(p.shield.blocks)}</td></tr>` : ""}
     </tbody></table></div>`).join("") + `</div>`;
-  v.innerHTML = h;
+  return h;
+}
+function openMission(m) {
+  current = m; document.getElementById("tabOne").disabled = false;
+  document.getElementById("vOne").innerHTML = missionHtml(m, true);
   const o = document.getElementById("openOrig");
-  if (o) o.onclick = async e => {
-    e.preventDefault();
-    const src = htmlFiles.get(m.stem); let blob;
-    if (src.zipText) blob = new Blob([await src.zipText()], { type: "text/html" });
-    else blob = src.getFile ? await src.getFile() : src;
-    open(URL.createObjectURL(new Blob([blob], { type: "text/html" })), "_blank");
-  };
+  if (o) o.onclick = e => { e.preventDefault(); openReportTab(m); };
   show("one");
+}
+// a mission's report in a new browser tab: the original HTML report when it was loaded (folder or archive),
+// otherwise this viewer's mission page on its own. The tab is opened at once, inside the click: a tab opened
+// after an await counts as a popup and gets blocked.
+async function openReportTab(m) {
+  const w = open("", "_blank");
+  if (!w) { flash(L("Браузер заблокировал новую вкладку — разрешите всплывающие окна для этой страницы", "The browser blocked the new tab - allow pop-ups for this page")); return; }
+  w.document.title = L("Отчёт ", "Report ") + fmtDate(m.date);
+  let blob;
+  try {
+    const src = htmlFiles.get(m.stem);
+    if (src) blob = src.zipText ? new Blob([await src.zipText()], { type: "text/html" }) : new Blob([src.getFile ? await src.getFile() : src], { type: "text/html" });
+  } catch (e) { blob = null; }
+  if (!blob) {
+    const css = document.querySelector("style").textContent;
+    blob = new Blob([`<!doctype html><html lang="${RU ? "ru" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(L("EDFStats — миссия ", "EDFStats - mission ") + fmtDate(m.date))}</title><style>${css}</style></head><body><main>${missionHtml(m, false)}
+<p class="hint small">${L("Исходный HTML-отчёт не загружен — показана страница просмотрщика по данным JSON.", "The original HTML report is not loaded - this is the viewer's page built from the JSON.")}</p></main></body></html>`], { type: "text/html" });
+  }
+  w.location.href = URL.createObjectURL(blob);
 }
 
 // ---------------------------------------------------------------- compare
@@ -429,13 +446,13 @@ function renderCompare() {
   let h = `<h2 style="margin-top:0">${L("Сравнение миссий", "Mission comparison")}: ${ms.length}</h2>
     <div class="bar-row"><label class="hint">${L("Показатель", "Measure")}
     <select id="metric">${METRICS.map(x => `<option value="${x.k}"${x.k === metric.k ? " selected" : ""}>${L(x.ru, x.en)}</option>`).join("")}</select></label>
-    <span class="hint small">${L("сумма за миссию; цвет — игрок", "per mission; colour = player")}</span></div>`;
+    <span class="hint small">${L("сумма за миссию; цвет — игрок; клик по столбику или дате — отчёт миссии в новой вкладке", "per mission; colour = player; click a bar or a date - the mission's report in a new tab")}</span></div>`;
   h += `<div class="legend">${series.map((s, i) => `<span><span class="dot" style="background:${i < shown.length ? `var(--s${i + 1})` : "var(--muted)"}"></span>${esc(s)}</span>`).join("")}</div>`;
   h += `<div id="chartBox"></div>`;
   // table: players x missions for the chosen measure, plus total and average
   const isRate = metric.k === "p1" || metric.k === "dps";
   h += `<h2>${L(metric.ru, metric.en)} — ${L("таблица", "table")}</h2><div class="wrap"><table><thead><tr><th class="l">${L("Игрок", "Player")}</th>` +
-    ms.map(m => `<th>${fmtShort(m.date)}<div class="small" style="text-transform:none">${fmtTime(m.secs)}</div></th>`).join("") +
+    ms.map(m => `<th data-mid="${m.id}" title="${esc(L("Открыть отчёт в новой вкладке", "Open the report in a new tab"))}">${fmtShort(m.date)}<div class="small" style="text-transform:none">${fmtTime(m.secs)}</div></th>`).join("") +
     `<th>${isRate ? L("Лучшее", "Best") : L("Всего", "Total")}</th><th>${L("В среднем", "Average")}</th></tr></thead><tbody>`;
   for (const s of series) {
     const vals = ms.map(m => cell(m, s));
@@ -486,11 +503,13 @@ function drawChart(ms, series, cell, colorOf, title) {
       const x = gx + j * (bw + gap), y0 = y(0), y1 = y(v), r = Math.min(4, (y0 - y1) / 2);
       const col = j < series.length && colorOf(s);
       svg += `<path d="M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z" fill="${col}"
-        data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
-      svg += `<rect x="${x - 1}" y="${top}" width="${bw + 2}" height="${H}" fill="transparent" data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
+        data-mid="${m.id}" data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
+      svg += `<rect x="${x - 1}" y="${top}" width="${bw + 2}" height="${H}" fill="transparent" data-mid="${m.id}" data-tip="${esc(s)} · ${fmtShort(m.date)}|${esc(title)}: ${fmt(v)}"/>`;
     });
-    svg += `<text x="${gx + (groupW - groupPad) / 2}" y="${top + H + 18}" text-anchor="middle" fill="var(--dim)">${fmtShort(m.date)}</text>
-      <text x="${gx + (groupW - groupPad) / 2}" y="${top + H + 34}" text-anchor="middle" fill="var(--muted)">${fmtTime(m.secs)}</text>`;
+    const lx = gx + (groupW - groupPad) / 2, tipText = `${fmtDate(m.date)} · ${fmtTime(m.secs)}|${esc(L("клик — отчёт в новой вкладке", "click - the report in a new tab"))}`;
+    svg += `<rect x="${gx - groupPad / 2}" y="${top + H + 2}" width="${groupW}" height="${bottom - 4}" fill="transparent" data-mid="${m.id}" data-tip="${tipText}"/>
+      <text x="${lx}" y="${top + H + 18}" text-anchor="middle" fill="var(--dim)" data-mid="${m.id}" data-tip="${tipText}">${fmtShort(m.date)}</text>
+      <text x="${lx}" y="${top + H + 34}" text-anchor="middle" fill="var(--muted)" data-mid="${m.id}" data-tip="${tipText}">${fmtTime(m.secs)}</text>`;
   });
   svg += `<line x1="${left}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--dim)" stroke-width="1"/></svg>`;
   box.innerHTML = svg;
@@ -501,9 +520,18 @@ addEventListener("mousemove", e => {
   const t = e.target.closest && e.target.closest("[data-tip]");
   if (!t) { tip.style.display = "none"; return; }
   const [a, b] = t.dataset.tip.split("|");
-  tip.innerHTML = `<div>${a}</div><div style="color:var(--dim)">${b}</div>`;
+  tip.innerHTML = `<div>${a}</div><div style="color:var(--dim)">${b}</div>` +
+    (t.tagName !== "TH" && t.dataset.mid && !/report|отчёт/.test(b) ? `<div style="color:var(--muted)">${L("клик — отчёт миссии в новой вкладке", "click - the mission's report in a new tab")}</div>` : "");
   tip.style.display = "block"; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
 });
+function midClick(e) {
+  const t = e.target.closest && e.target.closest("#vCmp [data-mid]");
+  if (!t || (e.type === "auxclick" && e.button !== 1)) return;
+  e.preventDefault();
+  const m = missions[+t.dataset.mid]; if (m) openReportTab(m);
+}
+addEventListener("click", midClick);
+addEventListener("auxclick", midClick);
 addEventListener("resize", () => { if (!document.getElementById("vCmp").classList.contains("hidden")) renderCompare(); });
 
 renderList();
