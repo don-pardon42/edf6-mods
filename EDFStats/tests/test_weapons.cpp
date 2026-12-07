@@ -134,6 +134,17 @@ int main(int argc, char **argv) {
         Summary fs = MakeSummary(P(fen), "Fencer");
         printf("13) shield spent=%.0f blocks=%u name=%s (expect 123 2 Tower Shield)\n", fs.shieldSpent, fs.shieldBlocks, fs.shieldName);
         printf("    packet %zu bytes (EOS limit 1170)\n", sizeof(Packet)); }
+    // 14) the Steam name is saved to Name= in a copy of the shipped EDFStats.ini and read back the way EML6_Load reads it
+    {   std::string src = "..\\EDFStats.ini", tmp = g_dir + "name_test.ini", text;
+        FILE *f = fopen(src.c_str(), "rb"); char buf[8192]; size_t n = f ? fread(buf, 1, sizeof buf, f) : 0; if (f) fclose(f); text.assign(buf, n);
+        f = fopen(tmp.c_str(), "wb"); fwrite(text.data(), 1, text.size(), f); fclose(f);
+        g_iniPath = tmp;
+        bool ok1 = SaveNameToIni(u8"Вася Pupkin");
+        std::string back = IniUtf8(tmp.c_str(), "Name"), lang = IniUtf8(tmp.c_str(), "Language");
+        f = fopen(tmp.c_str(), "rb"); n = f ? fread(buf, 1, sizeof buf, f) : 0; if (f) fclose(f);
+        bool commentKept = std::string(buf, n).find("; Your name in the reports") != std::string::npos;
+        printf("14) saved=%d read back='%s' Language='%s' comment kept=%d (expect 1 'Вася Pupkin' 'auto' 1)\n", ok1, back.c_str(), lang.c_str(), commentKept);
+        remove(tmp.c_str()); }
     LeaveCriticalSection(&g_cs);
     return 0;
 }

@@ -40,7 +40,7 @@
 #include "MinHook.h"
 #pragma comment(lib, "ws2_32.lib")
 
-static const char *VERSION = "0.18";
+static const char *VERSION = "0.19";
 // ---- language: Russian for ru/uk/be/kk Windows, English otherwise; EDFStats.ini Language=auto|ru|en overrides
 static bool g_en = false;
 static inline const char *L_(const char *ru, const char *en) { return g_en ? en : ru; }
@@ -789,7 +789,17 @@ static void EosInit() {
 }
 
 // ---- player name from Steam ------------------------------------------------------------------------
-static bool g_nameFromIni; static int g_steamTries;
+// The first Steam name the plugin gets is written to Name= in EDFStats.ini, so the player keeps the same name in
+// every report even when Steam (or its emulator) gives none on a later start - otherwise the player shows up as
+// "Fencer" / "Air Raider" and their missions split into several players. Edit Name= to change it.
+static bool g_nameFromIni; static int g_steamTries; static std::string g_iniPath;
+static bool SaveNameToIni(const std::string &utf8) {
+    if (g_iniPath.empty() || utf8.empty()) return false;
+    wchar_t wini[MAX_PATH], wname[256];
+    MultiByteToWideChar(CP_ACP, 0, g_iniPath.c_str(), -1, wini, MAX_PATH);
+    if (!MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, wname, 256)) return false;
+    return WritePrivateProfileStringW(L"EDFStats", L"Name", wname, wini) != 0;   // same code page as IniUtf8 reads it back
+}
 static void SteamName() {               // worker thread, caller holds g_cs
     if (g_nameFromIni || !g_name.empty() || g_steamTries > 60) return;
     ++g_steamTries;
@@ -801,7 +811,11 @@ static void SteamName() {               // worker thread, caller holds g_cs
     if (!gf || !gp) { g_steamTries = 999; Log("Steam name: functions not found, set Name= in EDFStats.ini"); return; }
     void *fr = gf(); if (!fr) return;
     const char *n = gp(fr);
-    if (n && *n) { g_name = n; Log("player name from Steam: %s", n); }
+    if (n && *n) {
+        g_name = n; Log("player name from Steam: %s", n);
+        if (SaveNameToIni(g_name)) { g_nameFromIni = true; Log("name saved to EDFStats.ini (Name=), it stays even if Steam gives none later"); }
+        else Log("WARNING: could not save the name to EDFStats.ini");
+    }
 }
 
 // ---- mission handling ---------------------------------------------------------------------------
@@ -1434,7 +1448,7 @@ extern "C" __declspec(dllexport) bool EDFMLAPI EML6_Load(PluginInfo *info) {
     std::string logPath = std::string(base) + ".log", iniPath = std::string(base) + ".ini";
     g_log = fopen(logPath.c_str(), "w");
     if (g_log) setvbuf(g_log, nullptr, _IOFBF, 1 << 16);
-    const char *ini = iniPath.c_str();
+    const char *ini = iniPath.c_str(); g_iniPath = iniPath;
     g_logHits = GetPrivateProfileIntA("EDFStats", "LogHits", 0, ini);
     g_wprobe = GetPrivateProfileIntA("EDFStats", "WeaponProbe", 1, ini) != 0;
     g_dumpKey = GetPrivateProfileIntA("EDFStats", "SummaryKey", VK_F9, ini);
