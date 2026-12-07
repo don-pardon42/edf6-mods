@@ -8,7 +8,7 @@
   "mods": [
     {
       "id": "EDFStats",
-      "version": "0.18",
+      "version": "0.19",
       "description": "Статистика игроков в кооперативе: урон, DPS, убийства, урон по своим, урон и DPS по каждому оружию. Окно в игре (F6/F7) и HTML-отчёт после миссии.",
       "description_en": "Co-op player statistics: damage, DPS, kills, friendly fire, damage and DPS per weapon. In-game overlay (F6/F7) and an HTML report after each mission.",
       "log": "EDFStats.log",
@@ -17,14 +17,14 @@
         {
           "name": "EDFStats.dll",
           "kind": "dll",
-          "url": "https://github.com/don-pardon42/edf6-mods/releases/download/edfstats-v0.18/EDFStats.dll",
-          "sha256": "4eb8e8b320c76df56ba168a87189af5ae207cb8e2152c34a2e2f8c3e3e9de8c3"
+          "url": "https://github.com/don-pardon42/edf6-mods/releases/download/edfstats-v0.19/EDFStats.dll",
+          "sha256": "1c645cec1918e7ed52dc65471adb92c49589297583031cb393f106cc00be1d39"
         },
         {
           "name": "EDFStats.ini",
           "kind": "ini",
-          "url": "https://github.com/don-pardon42/edf6-mods/releases/download/edfstats-v0.18/EDFStats.ini",
-          "sha256": "655cd14ed657306e51c87ed5d63edba666ff93b3392a59fdf849860f136fc209"
+          "url": "https://github.com/don-pardon42/edf6-mods/releases/download/edfstats-v0.19/EDFStats.ini",
+          "sha256": "d6a65e9e42e9fae6ad6ce37f26fda705882283305907a3932584e3b4935d45af"
         }
       ]
     },
