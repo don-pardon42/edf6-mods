@@ -94,6 +94,14 @@ int main(int argc, char **argv) {
         printf("11b) NPC weapon listed=%d, own weapons still listed=%d (expect 0 1)\n", (int)(std::find(x.list.begin(), x.list.end(), sn) != x.list.end()),
                (int)(std::find(x.list.begin(), x.list.end(), fw[0]) != x.list.end()));
         (*(uint8_t ***)(me + 0x1950))[7] = nullptr; g_widx.clear(); }
+    // 11c) an explosion: only a DamageCollector-like object on the stack; it points to a plain record that points
+    //      into weapon 3 (2026-12-07: Gigantocopter bombs, tank shells)
+    {   g_cls[VT(9)] = { "?$_Ref_count_obj2@VDamageCollector@eos", K_OTHER }; g_widx.clear();
+        uint8_t *col = Obj(9); uint8_t *rec = (uint8_t *)calloc(1, 0x400);
+        *(uint8_t **)(rec + 0x120) = fw[2] + 0x298; *(uint8_t **)(col + 0x40) = rec;
+        double before = W(fw[2]) ? W(fw[2])->dmg : 0;
+        Hit(col, nullptr, 29);
+        printf("11c) explosion credited to %s: +%.0f (expect Гатлинг ДМ +29)\n", WeaponName(fw[2]).c_str(), (W(fw[2]) ? W(fw[2])->dmg : 0) - before); }
     // 11) an accessory is never one of the shooter's weapons
     {   g_cls[VT(6)] = { "Weapon_Accessory", K_WEAPON }; uint8_t *acc = Obj(6); (*(uint8_t ***)(me + 0x1950))[6] = acc; g_widx.clear();
         WIdx &x = WeaponsOf(me, GetTickCount64());

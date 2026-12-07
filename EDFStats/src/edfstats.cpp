@@ -40,7 +40,7 @@
 #include "MinHook.h"
 #pragma comment(lib, "ws2_32.lib")
 
-static const char *VERSION = "0.17";
+static const char *VERSION = "0.18";
 // ---- language: Russian for ru/uk/be/kk Windows, English otherwise; EDFStats.ini Language=auto|ru|en overrides
 static bool g_en = false;
 static inline const char *L_(const char *ru, const char *en) { return g_en ? en : ru; }
@@ -326,7 +326,8 @@ static WIdx &WeaponsOf(uint8_t *owner, uint64_t now, bool force = false) {
         Kind k; if (GameObj(v, &k)) { if (k == K_WEAPON) AddWeapon(found, v, owner); continue; }
         uintptr_t arr[16]; if (SafeRead((const void *)v, arr, sizeof arr)) for (uintptr_t a : arr) AddWeapon(found, a, owner);
     }
-    for (uint8_t *w : x.list) if (std::find(found.begin(), found.end(), w) == found.end() && GameObj((uintptr_t)w)) found.push_back(w);   // seen on the stack before
+    for (uint8_t *w : x.list) { Kind kw;                     // seen on the stack before, and still a weapon (not a torn-down object)
+        if (std::find(found.begin(), found.end(), w) == found.end() && GameObj((uintptr_t)w, &kw) && kw == K_WEAPON) found.push_back(w); }
     bool changed = found != x.list;
     x.list = found;
     std::unordered_map<uintptr_t, int> cnt; std::unordered_map<uintptr_t, uint8_t *> who;
@@ -360,6 +361,14 @@ static uint8_t *WeaponOfValue(const WIdx &x, uintptr_t v, const char **how) {
     auto it = x.uniq.find(v); if (it != x.uniq.end()) { *how = "value of weapon"; return it->second; }
     return nullptr;
 }
+// Explosions (2026-12-07: Air Raider's Gigantocopter bombs, tank shells) reach ApplyDamage from the area-damage query:
+// no bullet record on the stack, but a DamageCollector (behind its _Ref_count_obj2), hit-query collectors and, for
+// drones, the drone and its SoldierDroneEquipment_*. These objects are opened like a bullet, and so are the plain
+// records they point to (one level), looking for a pointer into one of the shooter's weapons.
+static bool SourceLike(const std::string &n) {
+    return n.find("DamageCollector") != std::string::npos || n.find("hit_query") != std::string::npos || n.find("Explosion") != std::string::npos ||
+           n.compare(0, 11, "SoldierDrone") == 0 || n.find("SoldierDroneEquipment") != std::string::npos || n.find("Drone_") != std::string::npos;
+}
 // stack: address of the hook's return address; the callers' frames are above it. Closest evidence wins.
 static uint8_t *WeaponOfHit(const uint8_t *stack, const uint8_t *info, uint8_t *shooter, uint64_t now, bool retry = false) {
     WIdx &x = WeaponsOf(shooter, now, retry);
@@ -381,7 +390,8 @@ static uint8_t *WeaponOfHit(const uint8_t *stack, const uint8_t *info, uint8_t *
             break;
         }
         if ((w = WeaponOfValue(x, v, &how))) { snprintf(where, sizeof where, "stack+%lX", (long)(q - stack)); break; }
-        if (obj && k != K_BULLET) continue;                      // other game objects (soldiers, enemies, systems) are skipped
+        bool source = obj && k != K_BULLET && SourceLike(Cls((uint8_t *)v).name);
+        if (obj && k != K_BULLET && !source) continue;          // other game objects (soldiers, enemies, systems) are skipped
         if (reads++ >= 48) continue;
         uintptr_t rec[0x100]; size_t n = sizeof rec;              // 0x800 bytes of the record / bullet
         if (!SafeRead((const void *)v, rec, n)) { n = 0x100; if (!SafeRead((const void *)v, rec, n)) continue; }
@@ -406,6 +416,18 @@ static uint8_t *WeaponOfHit(const uint8_t *stack, const uint8_t *info, uint8_t *
                 break;
             }
         }
+        if (!w && source) {                                       // one level deeper: the records an explosion source points to
+            for (size_t i = 0; i < n / 8 && !w; ++i) {
+                if (i == 0 || !HeapPtr(rec[i]) || (rec[i] >= g_vtLo && rec[i] < g_vtHi) || GameObj(rec[i]) || reads++ >= 96) continue;   // not the vtable, not .rdata
+                uintptr_t sub[0x80];
+                if (!SafeRead((const void *)rec[i], sub, sizeof sub)) continue;
+                for (size_t j = 0; j < 0x80; ++j) {
+                    uint8_t *cand = WeaponOfValue(x, sub[j], &how);
+                    if (cand && (uintptr_t)cand == sub[j]) cand = nullptr;    // only a pointer into a weapon or a value only it holds
+                    if ((w = cand)) { snprintf(where, sizeof where, "stack+%lX -> %s+%zX -> +%zX", (long)(q - stack), Cls((uint8_t *)v).name.c_str(), i * 8, j * 8); break; }
+                }
+            }
+        }
     }
     if (!w && !retry && now - x.builtMs >= 500) return WeaponOfHit(stack, info, shooter, now, true);   // weapons changed? look again
     static std::unordered_map<uint8_t *, int> probeBudget;        // first 12 hits of every weapon, and of "none"
@@ -414,13 +436,28 @@ static uint8_t *WeaponOfHit(const uint8_t *stack, const uint8_t *info, uint8_t *
         ++g_wprobeHits;
         Log("probe hit by %s: %s via %s (%s); shooter has %zu weapon(s)", Cls(shooter).name.c_str(), WeaponName(w).c_str(), where[0] ? where : "-",
             how[0] ? how : "no match", x.list.size());
-        if (!w) {                                                  // what was there instead
-            std::string objs;
-            for (const uint8_t *q = stack; q + 8 <= end && objs.size() < 600; q += 8) {
+        if (!w) {                                                  // what was there instead (Havok's own objects left out)
+            std::string objs; std::vector<uint8_t *> sources;
+            for (const uint8_t *q = stack; q + 8 <= end && objs.size() < 1500; q += 8) {
                 uintptr_t v = *(const uintptr_t *)q; Kind k;
-                if (GameObj(v, &k)) { char b[96]; snprintf(b, sizeof b, " +%lX=%s", (long)(q - stack), Cls((uint8_t *)v).name.c_str()); objs += b; }
+                if (!GameObj(v, &k)) continue;
+                const std::string &cn = Cls((uint8_t *)v).name;
+                if (cn.compare(0, 2, "hk") == 0 || cn.find("SceneObject") != std::string::npos) continue;
+                char b[128]; snprintf(b, sizeof b, " +%lX=%s", (long)(q - stack), cn.c_str()); objs += b;
+                if (SourceLike(cn) && sources.size() < 3 && std::find(sources.begin(), sources.end(), (uint8_t *)v) == sources.end()) sources.push_back((uint8_t *)v);
             }
             Log("    stack objects:%s", objs.empty() ? " none" : objs.c_str());
+            for (uint8_t *src : sources) {                         // what an explosion source holds: objects, and what plain pointers point at
+                std::string d;
+                for (size_t o = 0; o < 0x300 && d.size() < 1500; o += 8) {
+                    uintptr_t v = Rd<uintptr_t>(src + o); Kind k; char b[160];
+                    if (!HeapPtr(v)) continue;
+                    if (GameObj(v, &k)) snprintf(b, sizeof b, " +%zX=%s", o, Cls((uint8_t *)v).name.c_str());
+                    else { uintptr_t f = Rd<uintptr_t>((const void *)v); if (!GameObj(f)) continue; snprintf(b, sizeof b, " +%zX->[%s]", o, Cls((uint8_t *)f).name.c_str()); }
+                    d += b;
+                }
+                Log("    source %s %p:%s", Cls(src).name.c_str(), src, d.empty() ? " nothing known" : d.c_str());
+            }
         }
     }
     return w;
